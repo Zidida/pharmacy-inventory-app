@@ -1,0 +1,1050 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+////////////////////////////////////////
+// ENUMS - Pharmacy Specific
+////////////////////////////////////////
+
+enum UserRole {
+  PHARMACIST
+  TECHNICIAN
+  ADMIN
+  OWNER
+  INVENTORY_MANAGER
+}
+
+enum MedicationType {
+  PRESCRIPTION
+  OVER_THE_COUNTER
+  CONTROLLED_SUBSTANCE
+  MEDICAL_SUPPLY
+  VACCINE
+  DIAGNOSTIC
+}
+
+enum StockStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  DISCONTINUED
+  QUARANTINED
+}
+
+enum OrderStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  ORDERED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  PARTIALLY_DELIVERED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  PARTIAL
+  OVERDUE
+  REFUNDED
+}
+
+enum ExpiryAlertLevel {
+  CRITICAL // < 30 days
+  WARNING // 30-90 days
+  NORMAL // > 90 days
+  EXPIRED
+}
+
+enum NotificationType {
+  LOW_STOCK
+  EXPIRY_ALERT
+  ORDER_REMINDER
+  STOCKOUT
+  BATCH_RECALL
+  PRICE_CHANGE
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  DISPENSE
+  ADJUST
+  RETURN
+  TRANSFER
+}
+
+enum TransactionType {
+  SALE
+  PURCHASE
+  RETURN
+  ADJUSTMENT
+  TRANSFER
+  DAMAGE
+}
+
+////////////////////////////////////////
+// LOCATION MODELS
+////////////////////////////////////////
+
+model Country {
+  id        String  @id @default(cuid())
+  name      String  @unique
+  isoCode   String  @unique
+  phoneCode String
+  currency  String
+  timezone  String
+  isActive  Boolean @default(true)
+
+  regions    Region[]
+  pharmacies Pharmacy[]
+  suppliers  Supplier[]
+  customers  Customer[]
+  branches   Branch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("countries")
+}
+
+model Region {
+  id        String  @id @default(cuid())
+  name      String
+  code      String?
+  country   Country @relation(fields: [countryId], references: [id])
+  countryId String
+
+  districts  District[]
+  pharmacies Pharmacy[]
+  suppliers  Supplier[]
+  customers  Customer[]
+  branches   Branch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([name, countryId])
+  @@index([countryId])
+  @@map("regions")
+}
+
+model District {
+  id       String @id @default(cuid())
+  name     String
+  region   Region @relation(fields: [regionId], references: [id])
+  regionId String
+
+  pharmacies Pharmacy[]
+  suppliers  Supplier[]
+  customers  Customer[]
+  branches   Branch[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([name, regionId])
+  @@index([regionId])
+  @@map("districts")
+}
+
+////////////////////////////////////////
+// AUTHENTICATION & FILE MODELS
+////////////////////////////////////////
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model File {
+  id       String  @id @default(cuid())
+  name     String
+  url      String
+  type     String
+  size     Int?
+  mimeType String?
+
+  // Polymorphic relations
+  pharmacyId String?
+  pharmacy   Pharmacy? @relation(fields: [pharmacyId], references: [id])
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id])
+
+  uploadedAt DateTime @default(now())
+
+  @@index([pharmacyId])
+  @@index([userId])
+  @@map("files")
+}
+
+////////////////////////////////////////
+// PHARMACY BUSINESS MODELS
+////////////////////////////////////////
+
+model Pharmacy {
+  id            String @id @default(cuid())
+  name          String
+  licenseNumber String @unique
+  address       String
+  city          String
+
+  // Location Relations
+  country   Country @relation(fields: [countryId], references: [id])
+  countryId String
+
+  region   Region? @relation(fields: [regionId], references: [id])
+  regionId String?
+
+  district   District? @relation(fields: [districtId], references: [id])
+  districtId String?
+
+  phone String
+  email String?
+
+  // Business Info
+  ownerName String
+  isActive  Boolean @default(true)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  users               User[]
+  branches            Branch[]
+  medications         Medication[]
+  suppliers           Supplier[]
+  sales               Sale[]
+  purchaseOrders      PurchaseOrder[]
+  customers           Customer[]
+  settings            PharmacySettings?
+  inventoryLogs       InventoryLog[]
+  notifications       Notification[]
+  stockTakes          StockTake[]
+  files               File[]
+  medicationBatches   MedicationBatch[]
+  branchStockLevels   BranchStockLevel[]
+  prescriptions       Prescription[]
+  expiryAlerts        ExpiryAlert[]
+  lowStockAlerts      LowStockAlert[]
+  auditLogs           AuditLog[]
+  salesForecasts      SalesForecast[]
+  consumptionPatterns ConsumptionPattern[]
+  systemConfigs       SystemConfig[]
+
+  @@map("pharmacies")
+}
+
+// 2. Branch Management (for multi-location pharmacies)
+model Branch {
+  id      String @id @default(cuid())
+  name    String
+  address String
+  city    String
+
+  // Location
+  country   Country @relation(fields: [countryId], references: [id])
+  countryId String
+
+  region   Region? @relation(fields: [regionId], references: [id])
+  regionId String?
+
+  district   District? @relation(fields: [districtId], references: [id])
+  districtId String?
+
+  phone    String
+  isActive Boolean @default(true)
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  // Branch-specific inventory
+  stockLevels   BranchStockLevel[]
+  sales         Sale[]
+  users         User[]
+  inventoryLogs InventoryLog[]
+  stockTakes    StockTake[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("branches")
+}
+
+// 3. Pharmacy Settings
+model PharmacySettings {
+  id String @id @default(cuid())
+
+  // Alert Preferences
+  lowStockThreshold  Int     @default(10)
+  expiryAlertDays    Int     @default(30)
+  enableSMSAlerts    Boolean @default(true)
+  enableEmailAlerts  Boolean @default(true)
+  autoReorderEnabled Boolean @default(false)
+
+  // Business Rules
+  requirePrescription   Boolean @default(true)
+  allowNegativeStock    Boolean @default(false)
+  enableBarcodeScanning Boolean @default(true)
+
+  // Notification Settings
+  notifyOnLowStock Boolean @default(true)
+  notifyOnExpiry   Boolean @default(true)
+  notifyOnStockout Boolean @default(true)
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id], onDelete: Cascade)
+  pharmacyId String   @unique
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("pharmacy_settings")
+}
+
+// 4. Users (Pharmacists, Technicians, Managers)
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  password      String
+  role          UserRole
+  phone         String?
+  licenseNumber String? // Pharmacy Council license
+
+  isActive  Boolean   @default(true)
+  lastLogin DateTime?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  branch   Branch? @relation(fields: [branchId], references: [id])
+  branchId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  accounts                Account[]
+  sessions                Session[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
+  sales                   Sale[]
+  purchaseOrders          PurchaseOrder[]
+  inventoryLogs           InventoryLog[]
+  auditLogs               AuditLog[]
+  files                   File[]
+  prescriptionsDispensed  Prescription[]
+  stockTakesConducted     StockTake[]
+  resolvedExpiryAlerts    ExpiryAlert[]
+  resolvedLowStockAlerts  LowStockAlert[]
+
+  @@map("users")
+}
+
+// 5. Medication Catalog
+model Medication {
+  id          String  @id @default(cuid())
+  name        String
+  genericName String?
+  brand       String?
+  description String?
+
+  // Classification
+  medicationType   MedicationType
+  category         String // e.g., Antibiotics, Analgesics, Cardiovascular
+  therapeuticClass String // e.g., Beta-blockers, NSAIDs
+  form             String // e.g., Tablet, Syrup, Injection, Cream
+  strength         String // e.g., 500mg, 10mg/ml
+
+  // Regulatory
+  ndcCode              String? // National Drug Code
+  requiresPrescription Boolean @default(true)
+
+  // Pricing
+  costPrice    Decimal @db.Decimal(10, 2)
+  sellingPrice Decimal @db.Decimal(10, 2)
+
+  // Inventory Control
+  sku           String  @unique
+  barcode       String?
+  minStockLevel Int     @default(10)
+  maxStockLevel Int     @default(100)
+  reorderPoint  Int     @default(15)
+
+  status StockStatus @default(IN_STOCK)
+
+  // Relations
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  supplier   Supplier? @relation(fields: [supplierId], references: [id])
+  supplierId String?
+
+  batches             MedicationBatch[]
+  sales               SaleItem[]
+  purchaseOrderItems  PurchaseOrderItem[]
+  stockLevels         BranchStockLevel[]
+  prescriptionItems   PrescriptionItem[]
+  inventoryLogs       InventoryLog[]
+  stockTakeItems      StockTakeItem[]
+  expiryAlerts        ExpiryAlert[]
+  lowStockAlerts      LowStockAlert[]
+  salesForecasts      SalesForecast[]
+  consumptionPatterns ConsumptionPattern[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@index([category])
+  @@index([medicationType])
+  @@map("medications")
+}
+
+// 6. Batch Management (Critical for expiry tracking)
+model MedicationBatch {
+  id           String     @id @default(cuid())
+  batchNumber  String
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  // Batch-specific info
+  expiryDate      DateTime
+  manufactureDate DateTime?
+  quantity        Int       @default(0)
+  currentStock    Int       @default(0)
+
+  // Pricing
+  costPrice    Decimal @db.Decimal(10, 2)
+  sellingPrice Decimal @db.Decimal(10, 2)
+
+  // Status
+  expiryAlert      ExpiryAlertLevel?
+  isQuarantined    Boolean           @default(false)
+  quarantineReason String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  // Track movements
+  saleItems      SaleItem[]
+  inventoryLogs  InventoryLog[]
+  stockTakeItems StockTakeItem[]
+  expiryAlerts   ExpiryAlert[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([medicationId, batchNumber])
+  @@index([pharmacyId])
+  @@index([expiryDate])
+  @@index([batchNumber])
+  @@map("medication_batches")
+}
+
+// 7. Branch Stock Levels
+model BranchStockLevel {
+  id           String     @id @default(cuid())
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  branch   Branch @relation(fields: [branchId], references: [id])
+  branchId String
+
+  quantity Int @default(0)
+  minStock Int @default(5)
+  maxStock Int @default(50)
+
+  lastRestocked DateTime?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([medicationId, branchId])
+  @@index([pharmacyId])
+  @@index([branchId])
+  @@map("branch_stock_levels")
+}
+
+// 8. Suppliers
+model Supplier {
+  id            String  @id @default(cuid())
+  name          String
+  contactPerson String?
+  email         String?
+  phone         String
+  address       String?
+
+  // Location
+  country   Country @relation(fields: [countryId], references: [id])
+  countryId String
+
+  region   Region? @relation(fields: [regionId], references: [id])
+  regionId String?
+
+  district   District? @relation(fields: [districtId], references: [id])
+  districtId String?
+
+  city String?
+
+  // Business Info
+  taxId        String?
+  paymentTerms String  @default("NET_30")
+
+  // Specialization
+  specialties String[] // e.g., ["Antibiotics", "Medical Supplies", "Vaccines"]
+
+  // Performance Metrics
+  rating       Decimal? @db.Decimal(3, 2) // 1-5 scale - FIXED: Changed from Float to Decimal
+  deliveryTime Int? // Average delivery time in days
+
+  isActive Boolean @default(true)
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  medications    Medication[]
+  purchaseOrders PurchaseOrder[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("suppliers")
+}
+
+// 9. Customers/Patients
+model Customer {
+  id         String  @id @default(cuid())
+  customerId String  @unique // PAT-001
+  name       String
+  phone      String
+  email      String?
+  address    String?
+
+  // Location
+  country   Country? @relation(fields: [countryId], references: [id])
+  countryId String?
+
+  region   Region? @relation(fields: [regionId], references: [id])
+  regionId String?
+
+  district   District? @relation(fields: [districtId], references: [id])
+  districtId String?
+
+  city String?
+
+  // Medical info
+  dateOfBirth       DateTime?
+  gender            String? // MALE, FEMALE, OTHER
+  bloodGroup        String?
+  allergies         String[]
+  chronicConditions String[]
+  medicalNotes      String?
+
+  // Loyalty
+  totalSpent Decimal   @default(0) @db.Decimal(12, 2)
+  lastVisit  DateTime?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  sales         Sale[]
+  prescriptions Prescription[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@index([phone])
+  @@map("customers")
+}
+
+// 10. Prescriptions
+model Prescription {
+  id                 String   @id @default(cuid())
+  prescriptionNumber String   @unique
+  customer           Customer @relation(fields: [customerId], references: [id])
+  customerId         String
+
+  // Prescriber Info
+  prescriberName    String
+  prescriberLicense String?
+  diagnosis         String?
+
+  // Status
+  issueDate   DateTime  @default(now())
+  expiryDate  DateTime
+  isDispensed Boolean   @default(false)
+  dispensedAt DateTime?
+
+  items PrescriptionItem[]
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  dispensedBy   User?   @relation(fields: [dispensedById], references: [id])
+  dispensedById String?
+
+  // ADD THIS LINE - the missing relation field
+  sales Sale[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@index([expiryDate])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id             String       @id @default(cuid())
+  prescription   Prescription @relation(fields: [prescriptionId], references: [id])
+  prescriptionId String
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  dosage       String // e.g., "500mg twice daily"
+  quantity     Int
+  duration     String // e.g., "7 days"
+  instructions String?
+
+  isDispensed Boolean @default(false)
+
+  @@index([prescriptionId])
+  @@map("prescription_items")
+}
+
+// 11. Sales/Transactions
+model Sale {
+  id            String @id @default(cuid())
+  invoiceNumber String @unique // INV-2024-001
+
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  customerId String?
+
+  prescription   Prescription? @relation(fields: [prescriptionId], references: [id])
+  prescriptionId String?
+
+  items SaleItem[]
+
+  // Financials
+  subtotal    Decimal @db.Decimal(12, 2)
+  discount    Decimal @default(0) @db.Decimal(10, 2)
+  tax         Decimal @default(0) @db.Decimal(10, 2)
+  totalAmount Decimal @db.Decimal(12, 2)
+  amountPaid  Decimal @default(0) @db.Decimal(12, 2)
+  balanceDue  Decimal @default(0) @db.Decimal(12, 2)
+
+  paymentMethod String        @default("CASH") // CASH, MOBILE_MONEY, CARD, INSURANCE
+  paymentStatus PaymentStatus @default(PAID)
+
+  saleDate DateTime @default(now())
+  notes    String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  branch   Branch? @relation(fields: [branchId], references: [id])
+  branchId String?
+
+  soldBy   User   @relation(fields: [soldById], references: [id])
+  soldById String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@index([saleDate])
+  @@index([customerId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id String @id @default(cuid())
+
+  sale   Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleId String
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  batch   MedicationBatch? @relation(fields: [batchId], references: [id])
+  batchId String?
+
+  quantity   Int
+  unitPrice  Decimal @db.Decimal(10, 2)
+  totalPrice Decimal @db.Decimal(12, 2)
+
+  // Batch tracking
+  batchNumber String?
+
+  @@index([saleId])
+  @@index([medicationId])
+  @@map("sale_items")
+}
+
+// 12. Purchase Orders
+model PurchaseOrder {
+  id          String @id @default(cuid())
+  orderNumber String @unique // PO-2024-001
+
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+  supplierId String
+
+  items PurchaseOrderItem[]
+
+  // Order Details
+  totalAmount Decimal     @db.Decimal(12, 2)
+  status      OrderStatus @default(DRAFT)
+
+  orderDate     DateTime  @default(now())
+  expectedDate  DateTime?
+  deliveredDate DateTime?
+
+  notes String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  orderedBy   User   @relation(fields: [orderedById], references: [id])
+  orderedById String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@index([orderDate])
+  @@index([supplierId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id String @id @default(cuid())
+
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  purchaseOrderId String
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  quantity  Int
+  unitCost  Decimal @db.Decimal(10, 2)
+  totalCost Decimal @db.Decimal(12, 2)
+
+  receivedQuantity Int     @default(0) // For partial deliveries
+  batchNumber      String? // For batch tracking
+
+  @@index([purchaseOrderId])
+  @@map("purchase_order_items")
+}
+
+// 13. Inventory Management
+model InventoryLog {
+  id String @id @default(cuid())
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  batch   MedicationBatch? @relation(fields: [batchId], references: [id])
+  batchId String?
+
+  transactionType TransactionType
+  quantity        Int // Positive for additions, negative for deductions
+  previousStock   Int
+  newStock        Int
+
+  referenceId   String? // Sale ID, Purchase Order ID, etc.
+  referenceType String? // "sale", "purchase", "adjustment"
+
+  reason String? // Reason for adjustment
+  notes  String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  branch   Branch? @relation(fields: [branchId], references: [id])
+  branchId String?
+
+  performedBy   User   @relation(fields: [performedById], references: [id])
+  performedById String
+
+  createdAt DateTime @default(now())
+
+  @@index([pharmacyId])
+  @@index([medicationId])
+  @@index([createdAt])
+  @@map("inventory_logs")
+}
+
+// 14. Stock Take/Audit
+model StockTake {
+  id              String @id @default(cuid())
+  stockTakeNumber String @unique // ST-2024-001
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  branch   Branch? @relation(fields: [branchId], references: [id])
+  branchId String?
+
+  conductedBy   User   @relation(fields: [conductedById], references: [id])
+  conductedById String
+
+  startDate DateTime
+  endDate   DateTime?
+
+  status String @default("IN_PROGRESS") // PLANNED, IN_PROGRESS, COMPLETED
+
+  items StockTakeItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@map("stock_takes")
+}
+
+model StockTakeItem {
+  id String @id @default(cuid())
+
+  stockTake   StockTake @relation(fields: [stockTakeId], references: [id], onDelete: Cascade)
+  stockTakeId String
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  batch   MedicationBatch? @relation(fields: [batchId], references: [id])
+  batchId String?
+
+  expectedQty Int
+  countedQty  Int
+  variance    Int // countedQty - expectedQty
+
+  notes String?
+
+  @@index([stockTakeId])
+  @@map("stock_take_items")
+}
+
+// 15. Alert System
+model ExpiryAlert {
+  id String @id @default(cuid())
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  batch   MedicationBatch @relation(fields: [batchId], references: [id])
+  batchId String
+
+  expiryDate      DateTime
+  alertLevel      ExpiryAlertLevel
+  daysUntilExpiry Int
+
+  isResolved   Boolean @default(false)
+  resolvedBy   User?   @relation(fields: [resolvedById], references: [id])
+  resolvedById String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([pharmacyId])
+  @@index([isResolved])
+  @@index([expiryDate])
+  @@map("expiry_alerts")
+}
+
+model LowStockAlert {
+  id String @id @default(cuid())
+
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  currentStock  Int
+  minStockLevel Int
+  reorderPoint  Int
+
+  isResolved   Boolean @default(false)
+  resolvedBy   User?   @relation(fields: [resolvedById], references: [id])
+  resolvedById String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  @@index([pharmacyId])
+  @@index([isResolved])
+  @@map("low_stock_alerts")
+}
+
+// 16. Notification System
+model Notification {
+  id        String           @id @default(cuid())
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  actionUrl String? // Link to relevant page
+  metadata  Json? // Additional data
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@index([pharmacyId])
+  @@index([createdAt])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// 17. Audit Trail
+model AuditLog {
+  id           String      @id @default(cuid())
+  action       AuditAction
+  resourceType String // medication, sale, order, customer, etc.
+  resourceId   String?
+  details      Json?
+
+  user   User   @relation(fields: [userId], references: [id])
+  userId String
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  ipAddress String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  @@index([pharmacyId])
+  @@index([createdAt])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}
+
+// 18. Demand Forecasting & Analytics
+model SalesForecast {
+  id           String     @id @default(cuid())
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  forecastDate    DateTime
+  period          String // WEEKLY, MONTHLY, QUARTERLY
+  predictedDemand Int
+
+  confidence Decimal @db.Decimal(3, 2) // 0-1 confidence score - FIXED: Changed from Float to Decimal
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt DateTime @default(now())
+
+  @@index([pharmacyId])
+  @@index([forecastDate])
+  @@map("sales_forecasts")
+}
+
+model ConsumptionPattern {
+  id           String     @id @default(cuid())
+  medication   Medication @relation(fields: [medicationId], references: [id])
+  medicationId String
+
+  period             String // DAY_OF_WEEK, MONTH, SEASON
+  patternType        String
+  averageConsumption Int
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  calculatedAt DateTime @default(now())
+
+  @@index([pharmacyId])
+  @@map("consumption_patterns")
+}
+
+// 19. System Configuration
+model SystemConfig {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  value       String
+  description String?
+
+  pharmacy   Pharmacy @relation(fields: [pharmacyId], references: [id])
+  pharmacyId String
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([pharmacyId])
+  @@map("system_configs")
+}

@@ -1,26 +1,69 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Medical Theme Colors */
+  --medical-primary: #0D9488; /* Teal - Medical Green */
+  --medical-primary-dark: #0F766E;
+  --medical-primary-light: #14B8A6;
+  --medical-secondary: #0369A1; /* Medical Blue */
+  --medical-accent: #059669; /* Green Accent */
+  --medical-danger: #DC2626; /* Red for alerts */
+  --medical-warning: #F59E0B; /* Amber for warnings */
+  --medical-success: #10B981; /* Green for success */
+  
+  --background: #F9FAFB;
+  --foreground: #111827;
+  --card-background: #FFFFFF;
+  --border-color: #E5E7EB;
+  --text-muted: #6B7280;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-primary: var(--medical-primary);
+  --color-primary-dark: var(--medical-primary-dark);
+  --color-primary-light: var(--medical-primary-light);
+  --color-secondary: var(--medical-secondary);
+  --color-accent: var(--medical-accent);
+  --color-danger: var(--medical-danger);
+  --color-warning: var(--medical-warning);
+  --color-success: var(--medical-success);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    --background: #111827;
+    --foreground: #F9FAFB;
+    --card-background: #1F2937;
+    --border-color: #374151;
+    --text-muted: #9CA3AF;
   }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--background);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--medical-primary);
 }
