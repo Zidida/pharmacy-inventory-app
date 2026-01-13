@@ -86,5 +86,15 @@ export const authOptions: NextAuthOptions = {
 }
 
 const handler = NextAuth(authOptions)
-export { handler as GET, handler as POST }
+
+// Export async handlers for Next.js 16+ compatibility
+export async function GET(req: Request, context: { params: Promise<{ nextauth: string[] }> }) {
+  const params = await context.params
+  return handler(req, { params } as any)
+}
+
+export async function POST(req: Request, context: { params: Promise<{ nextauth: string[] }> }) {
+  const params = await context.params
+  return handler(req, { params } as any)
+}
 
